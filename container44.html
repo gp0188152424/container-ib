@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body{
+margin:0;
+font-family:sans-serif;
+background:#f5f5f5;
+}
+
+.nav{
+position:fixed;
+top:0;
+width:100%;
+height:40px;
+background:#222;
+color:#fff;
+display:flex;
+align-items:center;
+justify-content:space-between;
+padding:0 10px;
+box-sizing:border-box;
+font-weight:bold;
+}
+
+.page{
+position:absolute;
+top:40px;
+bottom:90px;
+left:0;
+right:0;
+}
+
+.grid{
+display:grid;
+grid-template-columns:repeat(7,1fr);
+gap:4px;
+padding:4px;
+height:100%;
+box-sizing:border-box;
+}
+
+.col{
+display:flex;
+flex-direction:column;
+height:100%;
+}
+
+.label{
+text-align:center;
+font-size:11px;
+font-weight:bold;
+}
+
+/* 駐車場 */
+.box{
+flex:1;
+border:1px solid #000;
+background:#fff;
+display:flex;
+flex-direction:column-reverse;
+}
+
+.slot{
+flex:1;
+border-top:1px solid #ddd;
+display:flex;
+align-items:center;
+justify-content:center;
+}
+
+/* 車 */
+.car{
+width:100%;
+height:100%;
+display:flex;
+flex-direction:column;
+align-items:center;
+justify-content:center;
+color:#fff;
+font-weight:bold;
+font-size:11px;
+}
+
+.no{
+writing-mode:vertical-rl;
+text-orientation:upright;
+font-size:22px;
+}
+
+/* 色 */
+.in40,.pack40{background:#1976D2;}
+.in20,.pack20{background:#2ecc71;}
+.out40,.out20{background:#e74c3c;}
+.move40,.move20{background:#4fc3f7;}
+
+/* シャーシ */
+.chassis40,.chassis20{
+background:#fff!important;
+border:2px solid #000;
+color:#000;
+}
+
+/* パネル */
+.panel{
+position:fixed;
+bottom:0;
+width:100%;
+background:#fff;
+border-top:1px solid #000;
+max-height:60vh;
+overflow-y:auto;
+padding:6px;
+box-sizing:border-box;
+}
+
+.panel button{
+padding:6px;
+font-size:12px;
+margin:2px;
+}
+
+.return-grid{
+display:grid;
+grid-template-columns:repeat(5,1fr);
+gap:4px;
+}
+
+.return-grid button{
+font-size:clamp(9px,2.2vw,12px);
+white-space:nowrap;
+overflow:hidden;
+text-overflow:ellipsis;
+height:38px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="nav">
+<button onclick="undo()" id="undoBtn" disabled>UNDO</button>
+<div>５区車庫</div>
+<div></div>
+</div>
+
+<div class="page">
+<div class="grid" id="grid"></div>
+</div>
+
+<div class="panel" id="panel" style="display:none;"></div>
+
+<script>
+
+const slots=[64,65,66,67,68,69,70];
+
+let data=JSON.parse(localStorage.getItem("yard"))||{};
+slots.forEach(s=>{if(!data[s])data[s]=[];});
+
+let currentSlot=null;
+let currentType=null;
+let lastTap=0;
+let undoStack=[];
+
+/* 時間 */
+const timeButtons=[
+"13:00","13:30","14:00","14:30","15:00","手入力","なし"
+];
+
+/* 返却先 */
+const returnPlaces=[
+"ナクト","富浜","東浜","KSVP","アサヒ",
+"西浜","ＴＫＫ","三菱①","三菱②"
+];
+
+/* 重み */
+function weight(v){
+return v.size==40 ? 1.5 : 1;
+}
+
+/* 保存 */
+function save(){
+localStorage.setItem("yard",JSON.stringify(data));
+}
+
+/* 色 */
+function color(v){
+if(v.type==="in")return v.size==40?"in40":"in20";
+if(v.type==="pack")return v.size==40?"pack40":"pack20";
+if(v.type==="out")return v.size==40?"out40":"out20";
+if(v.type==="move")return v.size==40?"move40":"move20";
+if(v.type==="chassis")return v.size==40?"chassis40":"chassis20";
+}
+
+/* 判定 */
+function canAdd(arr,size){
+let used=0;
+arr.forEach(v=>used+=weight(v));
+return used + (size==40?1.5:1) <= 3;
+}
+
+/* 描画 */
+function render(){
+
+const grid=document.getElementById("grid");
+grid.innerHTML="";
+
+slots.forEach(slot=>{
+
+const col=document.createElement("div");
+col.className="col";
+
+const label=document.createElement("div");
+label.className="label";
+label.textContent=slot;
+
+const box=document.createElement("div");
+box.className="box";
+
+box.onclick=()=>tap(slot);
+
+let used=0;
+
+data[slot].forEach(v=>{
+
+let w=weight(v);
+if(used + w > 3) return;
+used += w;
+
+const s=document.createElement("div");
+s.className="slot";
+
+const d=document.createElement("div");
+d.className="car "+color(v);
+
+d.innerHTML=`
+<div>${v.size || ""}F</div>
+<div class="no">${v.no}</div>
+${v.time?`<div>${v.time}</div>`:""}
+${v.place?`<div>${v.place}</div>`:""}
+<div>${v.type==="out"?"返却":v.type==="pack"?"バン詰":v.type==="move"?"搬入":v.type==="chassis"?"シャーシ":""}</div>
+`;
+
+s.appendChild(d);
+box.appendChild(s);
+
+});
+
+if(data[slot].reduce((a,v)=>a+weight(v),0) < 3){
+const e=document.createElement("div");
+e.className="slot";
+e.innerHTML="空";
+box.appendChild(e);
+}
+
+col.appendChild(label);
+col.appendChild(box);
+grid.appendChild(col);
+
+});
+}
+
+/* タップ */
+function tap(slot){
+
+currentSlot=slot;
+
+const now=Date.now();
+
+if(now-lastTap<300){
+const r=data[slot].pop();
+if(r){
+undoStack.push({slot,data:r});
+document.getElementById("undoBtn").disabled=false;
+save();
+render();
+}
+lastTap=0;
+return;
+}
+
+lastTap=now;
+openPanel();
+}
+
+/* パネル */
+function openPanel(){
+const p=document.getElementById("panel");
+p.style.display="block";
+
+p.innerHTML=`
+<button onclick="setType('in')">実入り</button>
+<button onclick="setType('out')">返却</button>
+<button onclick="setType('pack')">バン詰</button>
+<button onclick="setType('move')">搬入</button>
+<button onclick="setType('chassis')">シャーシ</button>
+<button onclick="closePanel()">閉じる</button>
+`;
+}
+
+/* 種別 */
+function setType(t){
+currentType=t;
+
+const p=document.getElementById("panel");
+
+p.innerHTML=`
+<button onclick="selectSize(20)">20F</button>
+<button onclick="selectSize(40)">40F</button>
+`;
+}
+
+/* サイズ */
+function selectSize(size){
+
+const no=prompt("コンテナ番号");
+if(!no)return;
+
+if(!canAdd(data[currentSlot],size)){
+alert("満車");
+return;
+}
+
+/* シャーシ追加 */
+if(currentType==="chassis"){
+data[currentSlot].push({
+type:"chassis",
+size,
+no:"シャーシ"
+});
+save();
+render();
+closePanel();
+return;
+}
+
+/* 返却 */
+if(currentType==="out"){
+showReturn(no,size);
+return;
+}
+
+/* 時間 */
+if(currentType==="in"||currentType==="pack"){
+showTime(no,size);
+return;
+}
+
+data[currentSlot].push({
+type:currentType,
+size,
+no
+});
+
+save();
+render();
+closePanel();
+}
+
+/* 時間 */
+function showTime(no,size){
+
+const p=document.getElementById("panel");
+
+p.innerHTML=timeButtons.map(t=>{
+
+if(t==="手入力"){
+return `<button onclick="inputTime('${no}',${size})">${t}</button>`;
+}
+if(t==="なし"){
+return `<button onclick="setTime('','${no}',${size})">${t}</button>`;
+}
+return `<button onclick="setTime('${t}','${no}',${size})">${t}</button>`;
+
+}).join("");
+}
+
+function inputTime(no,size){
+const t=prompt("時間入力");
+setTime(t||"",no,size);
+}
+
+function setTime(t,no,size){
+data[currentSlot].push({
+type:currentType,
+size,
+no,
+time:t
+});
+save();
+render();
+closePanel();
+}
+
+/* 返却 */
+function showReturn(no,size){
+
+const p=document.getElementById("panel");
+
+p.innerHTML=
+`<div class="return-grid">`+
+returnPlaces.map(r=>
+`<button onclick="setReturn('${r}','${no}',${size})">${r}</button>`
+).join("")+
+`</div>`;
+}
+
+function setReturn(place,no,size){
+data[currentSlot].push({
+type:"out",
+size,
+no,
+place
+});
+save();
+render();
+closePanel();
+}
+
+/* UNDO */
+function undo(){
+if(!undoStack.length)return;
+
+const last=undoStack.pop();
+data[last.slot].push(last.data);
+
+save();
+render();
+
+if(!undoStack.length){
+document.getElementById("undoBtn").disabled=true;
+}
+}
+
+/* CLOSE */
+function closePanel(){
+document.getElementById("panel").style.display="none";
+}
+
+render();
+
+</script>
+
+</body>
+</html>
